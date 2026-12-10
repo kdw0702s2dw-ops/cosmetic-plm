@@ -1,6 +1,7 @@
 "use client";
 
 import { supabaseProductionFinal } from "@/lib/supabaseProductionFinalClient";
+import { orIlike } from "@/lib/postgrestEscape";
 import { findIngredientByInciName } from "@/services/sprint2/ingredientDictionaryService";
 import { companyDisplayName, fetchCompaniesByIds } from "@/services/sprint2/companyService";
 
@@ -52,6 +53,8 @@ export type RawMaterialListItem = {
   is_caution: boolean;
   caution_note: string | null;
   note: string | null;
+  manufacturer_name_kr?: string | null;
+  manufacturer_name_en?: string | null;
   updated_at: string;
 };
 
@@ -103,7 +106,7 @@ export async function findRawCodesByComponentKeyword(keyword: string): Promise<S
   const { data, error } = await supabaseProductionFinal
     .from("plm_raw_material_components")
     .select("raw_code")
-    .or(`inci_en.ilike.%${k}%,inci_kr.ilike.%${k}%,cas_no.ilike.%${k}%`);
+    .or([orIlike("inci_en", k), orIlike("inci_kr", k), orIlike("cas_no", k)].join(","));
   if (error) throw error;
   return new Set((data || []).map((r) => r.raw_code).filter(Boolean));
 }
@@ -119,7 +122,7 @@ export async function fetchRawMaterials(keyword = ""): Promise<RawMaterialListIt
 
   if (k) {
     q = q.or(
-      `raw_code.ilike.%${k}%,raw_name.ilike.%${k}%,trade_name.ilike.%${k}%,manufacturer.ilike.%${k}%,inci_kr.ilike.%${k}%,inci_en.ilike.%${k}%,note.ilike.%${k}%`
+      [orIlike("raw_code", k), orIlike("raw_name", k), orIlike("trade_name", k), orIlike("manufacturer", k), orIlike("manufacturer_name_kr", k), orIlike("manufacturer_name_en", k), orIlike("inci_kr", k), orIlike("inci_en", k), orIlike("note", k)].join(",")
     );
   }
   const { data, error } = await q;
@@ -148,7 +151,7 @@ export async function searchRawMaterialsAutocomplete(keyword: string): Promise<R
   const { data, error } = await supabaseProductionFinal
     .from("v_plm_raw_material_list")
     .select("*")
-    .or(`raw_code.ilike.%${k}%,raw_name.ilike.%${k}%,manufacturer.ilike.%${k}%,inci_kr.ilike.%${k}%,inci_en.ilike.%${k}%,note.ilike.%${k}%`)
+    .or([orIlike("raw_code", k), orIlike("raw_name", k), orIlike("trade_name", k), orIlike("manufacturer", k), orIlike("manufacturer_name_kr", k), orIlike("manufacturer_name_en", k), orIlike("inci_kr", k), orIlike("inci_en", k), orIlike("note", k)].join(","))
     .limit(15);
   if (error) throw error;
   let results = (data || []) as RawMaterialListItem[];

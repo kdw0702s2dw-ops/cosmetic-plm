@@ -774,6 +774,7 @@ function RawSearchDropdown({ hits, onPick, pos }: { hits: RawMaterialListItem[];
           <span style={{ color: item.is_caution ? "#dc2626" : undefined, fontWeight: item.is_caution ? 700 : undefined }}>
             {item.raw_name}{item.is_caution && " ⚠"}
           </span>
+          {item.manufacturer && <span style={{ color: "#64748b", marginLeft: 8 }}>{item.manufacturer}</span>}
           {item.inci_display && <span style={{ color: "#64748b", marginLeft: 8 }}>{item.inci_display}</span>}
           {item.note && (
             <div style={{ color: "#94a3b8", fontSize: 11, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>

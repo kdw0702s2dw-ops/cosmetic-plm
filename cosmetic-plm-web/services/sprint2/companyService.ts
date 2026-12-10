@@ -1,6 +1,7 @@
 "use client";
 
 import { supabaseProductionFinal } from "@/lib/supabaseProductionFinalClient";
+import { orIlike } from "@/lib/postgrestEscape";
 
 // "고객사"는 출고관리의 고객사 자동완성(CompanyAutocompleteField)에서 신규 등록 시 사용하기 위해
 // 추가됨 - DB plm_companies_category_check 제약도 함께 갱신해야 함(마이그레이션 참고).
@@ -33,7 +34,7 @@ export async function fetchCompanies(keyword = ""): Promise<Company[]> {
 
   if (keyword.trim()) {
     const k = keyword.trim();
-    q = q.or(`name_kr.ilike.%${k}%,name_en.ilike.%${k}%,country.ilike.%${k}%,phone.ilike.%${k}%,email.ilike.%${k}%`);
+    q = q.or([orIlike("name_kr", k), orIlike("name_en", k), orIlike("country", k), orIlike("phone", k), orIlike("email", k)].join(","));
   }
   const { data, error } = await q;
   if (error) throw error;
@@ -49,7 +50,7 @@ export async function searchCompaniesAutocomplete(keyword: string, preferredCate
     .from("plm_companies")
     .select("*")
     .eq("is_active", true)
-    .or(`name_kr.ilike.%${k}%,name_en.ilike.%${k}%`)
+    .or([orIlike("name_kr", k), orIlike("name_en", k)].join(","))
     .limit(30);
   if (error) throw error;
   const rows = (data || []) as Company[];
