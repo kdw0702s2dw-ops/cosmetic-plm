@@ -1,5 +1,8 @@
--- [미적용 - 검토/승인 대기] RLS 정책 조건이 true라서 "로그인만 하면" 역할/활성 여부와 무관하게 읽기·쓰기가
--- 되던 구버전 테이블 187개에서 anon/authenticated 권한을 회수한다. 작성 시점(2026-11-27)에는 운영 DB에 실행하지 않았다.
+-- [적용 완료] RLS 정책 조건이 true라서 "로그인만 하면" 역할/활성 여부와 무관하게 읽기·쓰기가
+-- 되던 구버전 테이블 187개에서 anon/authenticated 권한을 회수한다.
+-- 작성 2026-11-27, 운영 DB 적용 2026-11-27 08:30 KST(마이그레이션 revoke_legacy_true_policy_tables, 버전 20261126233025).
+-- 재조회 확인 2026-12-10: 아래 "적용 후 확인" 쿼리 0행(대상 true 정책 테이블 187개 모두 anon/authenticated 권한 없음),
+-- b)의 plm_role_page_access, plm_signatures는 anon 권한 없음 / authenticated SELECT 유지.
 --
 -- 대상 선정(2026-11-27 운영 DB 조회):
 --   - public 스키마에서 qual 또는 with_check가 'true'인 정책이 하나라도 있는 테이블 189개 중,
