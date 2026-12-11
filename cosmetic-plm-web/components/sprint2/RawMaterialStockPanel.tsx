@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRawMaterialStockCheck } from "@/hooks/useRawMaterialStockCheck";
 import DecimalInput from "@/components/common/DecimalInput";
 import Toast from "@/components/common/Toast";
@@ -22,15 +22,165 @@ function sumUsage(entries: number[]) {
   return entries.reduce((a, b) => a + b, 0);
 }
 
+// ---- "실사 재고 반영" CSV 다운로드/업로드 ----
+// csvEscape/downloadTextFile은 RawMaterialManager.tsx(원료목록 CSV)와 같은 구현이다.
+const COUNT_CSV_HEADERS = ["원료코드", "원료명", "현재재고량", "입고재고량", "금일사용량", "시스템최종재고량", "실사재고량"];
+
+function csvEscape(v: unknown) {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function downloadTextFile(filename: string, content: string) {
+  const blob = new Blob(["﻿" + content], { type: "text/csv;charset=utf-8" }); // UTF-8 BOM: 엑셀 한글 깨짐 방지
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// 실사 CSV 한 줄을 필드 배열로 나눈다. 원료코드/실사재고량 두 값만 쓰면 되므로 큰따옴표로 감싼 필드 안의
+// 쉼표("" 이스케이프 포함)만 처리하는 최소 구현이다(필드 안 줄바꿈은 다루지 않음 - 다운로드한 파일엔 없음).
+function parseCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      fields.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  fields.push(cur);
+  return fields.map((f) => f.trim());
+}
+
+type CountPreviewRow = { raw_code: string; raw_name: string; system: number; counted: number; diff: number };
+
+function fmtSignedKg(v: number) {
+  return `${v > 0 ? "+" : v < 0 ? "-" : ""}${fmtKg(Math.abs(v))}`;
+}
+
 export default function RawMaterialStockPanel({ refreshTick }: { refreshTick?: number } = {}) {
   const s = useRawMaterialStockCheck(refreshTick);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
+  // 실사 재고 반영 - 업로드한 CSV에서 시스템 최종재고량과 다른 행만 모은 미리보기
+  const countFileRef = useRef<HTMLInputElement>(null);
+  const [countPreview, setCountPreview] = useState<CountPreviewRow[]>([]);
+  const [countNotice, setCountNotice] = useState("");
+
   useEffect(() => {
     setCurrentPage(1);
+    // 날짜를 바꾸면 이전 날짜 기준으로 만든 실사 미리보기는 비교 기준이 달라지므로 비운다.
+    setCountPreview([]);
+    setCountNotice("");
   }, [s.ledgerDate]);
+
+  // 실사용 CSV - 검색/페이징과 무관하게 이 날짜의 재고관리 대상 원료 전체(s.rows)를 내려받는다.
+  function downloadCountCsv() {
+    const lines = [COUNT_CSV_HEADERS.join(",")];
+    for (const r of s.rows) {
+      lines.push([
+        r.raw_code, r.raw_name, fmt(r.opening_stock), fmt(r.incoming_stock),
+        fmt(sumUsage(r.usage_entries)), fmt(r.closing_stock), "",
+      ].map(csvEscape).join(","));
+    }
+    downloadTextFile(`원료재고_실사용_${s.ledgerDate}.csv`, lines.join("\r\n"));
+  }
+
+  function uploadCountCsv() {
+    const file = countFileRef.current?.files?.[0];
+    if (!file) {
+      setCountNotice("업로드할 CSV 파일을 먼저 선택하세요.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || "").replace(/^\uFEFF/, "");
+      const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
+      if (lines.length === 0) {
+        setCountPreview([]);
+        setCountNotice("CSV 파일이 비어 있습니다.");
+        return;
+      }
+      // 컬럼 위치는 헤더 이름으로 찾는다(사용자가 엑셀에서 열 순서를 바꿔도 동작하도록). 못 찾으면 다운로드한
+      // 파일의 기본 위치(원료코드 0번째, 실사재고량 6번째)를 쓴다.
+      const header = parseCsvLine(lines[0]);
+      const codeIdx = header.indexOf("원료코드") >= 0 ? header.indexOf("원료코드") : 0;
+      const countIdx = header.indexOf("실사재고량") >= 0 ? header.indexOf("실사재고량") : 6;
+
+      const entries: { raw_code: string; counted: number }[] = [];
+      const invalid: string[] = [];
+      for (let i = 1; i < lines.length; i++) {
+        const f = parseCsvLine(lines[i]);
+        const rawCode = f[codeIdx] || "";
+        const value = f[countIdx] ?? "";
+        if (!rawCode || value === "") continue;
+        const n = Number(value);
+        if (!Number.isFinite(n) || n < 0) {
+          invalid.push(`${i + 1}행(${rawCode}: ${value})`);
+          continue;
+        }
+        entries.push({ raw_code: rawCode, counted: n });
+      }
+
+      const rowByCode = new Map(s.rows.map((r) => [r.raw_code, r]));
+      const preview: CountPreviewRow[] = [];
+      const unknown: string[] = [];
+      let sameCount = 0;
+      for (const e of entries) {
+        const r = rowByCode.get(e.raw_code);
+        if (!r) {
+          unknown.push(e.raw_code);
+          continue;
+        }
+        if (Math.abs(e.counted - r.closing_stock) <= 1e-6) {
+          sameCount += 1;
+          continue;
+        }
+        preview.push({ raw_code: r.raw_code, raw_name: r.raw_name, system: r.closing_stock, counted: e.counted, diff: e.counted - r.closing_stock });
+      }
+      setCountPreview(preview);
+
+      const notes = [`실사재고량이 입력된 ${entries.length}건 중 ${preview.length}건이 시스템 값과 다르고, ${sameCount}건은 같습니다.`];
+      if (invalid.length > 0) notes.push(`숫자가 아니거나 음수라 건너뛴 행: ${invalid.join(", ")}`);
+      if (unknown.length > 0) notes.push(`원료관리 대상 목록에 없는 코드: ${unknown.join(", ")}`);
+      setCountNotice(notes.join(" "));
+      if (countFileRef.current) countFileRef.current.value = "";
+    };
+    reader.onerror = () => setCountNotice("CSV 파일을 읽지 못했습니다.");
+    reader.readAsText(file, "utf-8");
+  }
+
+  function applyCountPreview() {
+    const result = s.applyUploadedCounts(countPreview.map((p) => ({ raw_code: p.raw_code, counted: p.counted })));
+    let text = `${result.appliedCount}건 반영했습니다. 아래 표에서 확인 후 저장을 눌러주세요.`;
+    if (result.notFound.length > 0) text += ` 원료관리 대상 목록에 없는 코드: ${result.notFound.join(", ")}`;
+    s.setToast({ type: "success", text });
+    setCountNotice(text);
+    setCountPreview([]);
+  }
 
   function updateSearchTerm(value: string) {
     setSearchTerm(value);
@@ -176,6 +326,46 @@ export default function RawMaterialStockPanel({ refreshTick }: { refreshTick?: n
         )}
       </section>
 
+      <section className="v50-panel" style={{ marginBottom: 18 }}>
+        <h2>실사 재고 반영</h2>
+        <p className="v50-desc" style={{ marginBottom: 10 }}>
+          현장에서 실제로 확인한 원료 재고량을 아래 버튼으로 CSV를 내려받아 &lsquo;실사재고량&rsquo; 칸에 입력한 뒤 다시
+          업로드하면, 시스템 계산값과 다른 원료만 모아서 보여줍니다. 확인 후 반영하면 아래 표의 최종재고량이 바뀌고,
+          맨 아래 &lsquo;저장&rsquo;을 눌러야 실제로 저장됩니다.
+        </p>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+          <button className="v50-button-light" onClick={downloadCountCsv} disabled={s.rows.length === 0}>실사용 CSV 다운로드</button>
+          <input ref={countFileRef} type="file" accept=".csv" />
+          <button className="v50-button-light" onClick={uploadCountCsv} disabled={s.rows.length === 0}>업로드</button>
+        </div>
+        {countNotice && <p style={{ color: "#475569", fontSize: 13, margin: "6px 0" }}>{countNotice}</p>}
+        {countPreview.length > 0 && (
+          <>
+            <p style={{ fontWeight: 800, margin: "8px 0" }}>{countPreview.length}건이 시스템 값과 다릅니다. 확인 후 반영하세요.</p>
+            <div className="v50-table-wrap" style={{ marginBottom: 10 }}>
+              <table className="v50-table">
+                <thead><tr><th>원료코드</th><th>원료명</th><th>시스템최종재고량</th><th>실사재고량</th><th>차이</th></tr></thead>
+                <tbody>
+                  {countPreview.map((p) => (
+                    <tr key={p.raw_code}>
+                      <td>{p.raw_code}</td>
+                      <td>{p.raw_name}</td>
+                      <td>{fmtKg(p.system)}</td>
+                      <td style={{ fontWeight: 800 }}>{fmtKg(p.counted)}</td>
+                      <td style={{ color: p.diff < 0 ? "#dc2626" : "#2563eb", fontWeight: 800 }}>{fmtSignedKg(p.diff)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="v50-button" onClick={applyCountPreview}>반영</button>
+              <button className="v50-button-light" onClick={() => setCountPreview([])}>취소</button>
+            </div>
+          </>
+        )}
+      </section>
+
       <section className="v50-panel">
         <h2>대상 원료 재고</h2>
         <input
@@ -261,7 +451,12 @@ export default function RawMaterialStockPanel({ refreshTick }: { refreshTick?: n
                       )}
                     </div>
                   </td>
-                  <td style={{ fontWeight: 800 }}>{fmtKg(r.closing_stock)}</td>
+                  <td>
+                    <div style={{ fontWeight: 800 }}>{fmtKg(r.closing_stock)}</div>
+                    {r.note && (
+                      <div style={{ fontSize: 11, color: "#64748b", marginTop: 2, maxWidth: 160 }}>{r.note}</div>
+                    )}
+                  </td>
                 </tr>
               ))}
               {pageRows.length === 0 && (

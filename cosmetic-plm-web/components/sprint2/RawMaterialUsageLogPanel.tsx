@@ -3,6 +3,7 @@
 import { useRawMaterialUsageLog, type DatePreset } from "@/hooks/useRawMaterialUsageLog";
 import type { UsageLogRow } from "@/services/sprint2/rawMaterialUsageLogService";
 import type { IncomingStockLogRow } from "@/services/sprint2/rawMaterialIncomingStockLogService";
+import type { StockAdjustmentLogRow } from "@/services/sprint2/rawMaterialStockAdjustmentLogService";
 import { useSprint1Auth } from "@/hooks/useSprint1Auth";
 import { canWriteProduction } from "@/services/sprint1/authRbacService";
 import RawMaterialUsageNotesSection from "@/components/sprint2/RawMaterialUsageNotesSection";
@@ -70,6 +71,13 @@ function incomingDetailText(r: IncomingStockLogRow): string {
   const delta = r.new_incoming_stock - r.old_incoming_stock;
   const sign = delta > 0 ? "+" : "";
   return `${fmtKg(r.old_incoming_stock)} → ${fmtKg(r.new_incoming_stock)} (${sign}${fmtKg(delta)})`;
+}
+
+// 실사 조정 이력 한 줄 - 조정 전 시스템 최종재고량 → 실사값(차이)을 incomingDetailText와 같은 형식으로 보여준다.
+function adjustmentDetailText(r: StockAdjustmentLogRow): string {
+  const delta = r.new_closing_stock - r.old_closing_stock;
+  const sign = delta > 0 ? "+" : "";
+  return `시스템 ${fmtKg(r.old_closing_stock)} → 실사 ${fmtKg(r.new_closing_stock)} (${sign}${fmtKg(delta)})`;
 }
 
 /**
@@ -158,6 +166,42 @@ export default function RawMaterialUsageLogPanel({ refreshTick }: { refreshTick?
                 <tr>
                   <td colSpan={6} style={{ color: "#94a3b8" }}>
                     {s.loading ? "불러오는 중..." : "해당 기간에 입고재고량 반영 이력이 없습니다."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="v50-panel" style={{ marginBottom: 16 }}>
+        <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>실사 조정 이력</h3>
+        <p style={{ color: "#64748b", fontSize: 12, marginTop: 0, marginBottom: 12 }}>
+          칭량_원료재고에서 실사 CSV 업로드로 최종재고량을 조정했을 때 남는 이력입니다.
+        </p>
+        <div className="v50-table-wrap">
+          <table className="v50-table">
+            <thead>
+              <tr>
+                <th>날짜</th><th>원료코드</th><th>원료명</th><th style={{ minWidth: 200 }}>조정 내역</th>
+                <th>처리자</th><th>처리시각</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.stockAdjustmentRows.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.ledger_date}</td>
+                  <td style={{ fontWeight: 700 }}>{r.raw_code}</td>
+                  <td>{s.rawNameByCode.get(r.raw_code) || "-"}</td>
+                  <td>{adjustmentDetailText(r)}</td>
+                  <td>{s.resolveCreatedBy(r.created_by)}</td>
+                  <td>{fmtTime(r.created_at)}</td>
+                </tr>
+              ))}
+              {s.stockAdjustmentRows.length === 0 && (
+                <tr>
+                  <td colSpan={6} style={{ color: "#94a3b8" }}>
+                    {s.loading ? "불러오는 중..." : "해당 기간에 실사 조정 이력이 없습니다."}
                   </td>
                 </tr>
               )}

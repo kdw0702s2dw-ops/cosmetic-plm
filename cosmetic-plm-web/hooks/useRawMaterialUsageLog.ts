@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchUsageLog, type UsageLogRow } from "@/services/sprint2/rawMaterialUsageLogService";
 import { fetchIncomingStockLog, type IncomingStockLogRow } from "@/services/sprint2/rawMaterialIncomingStockLogService";
+import { fetchStockAdjustmentLog, type StockAdjustmentLogRow } from "@/services/sprint2/rawMaterialStockAdjustmentLogService";
 import { fetchStockManagedRawMaterials } from "@/services/sprint2/rawMaterialStockService";
 import { fetchUserDisplayNames } from "@/services/sprint1/authRbacService";
 import { todayLocalStr, toLocalDateStr } from "@/lib/localDate";
@@ -50,6 +51,7 @@ export function useRawMaterialUsageLog(refreshToken?: number) {
   const [keyword, setKeyword] = useState("");
   const [rows, setRows] = useState<UsageLogRow[]>([]);
   const [incomingStockRows, setIncomingStockRows] = useState<IncomingStockLogRow[]>([]);
+  const [stockAdjustmentRows, setStockAdjustmentRows] = useState<StockAdjustmentLogRow[]>([]);
   const [materials, setMaterials] = useState<{ raw_code: string; raw_name: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -108,12 +110,14 @@ export function useRawMaterialUsageLog(refreshToken?: number) {
     setLoading(true);
     setMessage("");
     try {
-      const [usageRows, incomingRows] = await Promise.all([
+      const [usageRows, incomingRows, adjustmentRows] = await Promise.all([
         fetchUsageLog({ dateFrom: from, dateTo: to, keyword: kw }),
         fetchIncomingStockLog({ dateFrom: from, dateTo: to, keyword: kw }),
+        fetchStockAdjustmentLog({ dateFrom: from, dateTo: to, keyword: kw }),
       ]);
       setRows(usageRows);
       setIncomingStockRows(incomingRows);
+      setStockAdjustmentRows(adjustmentRows);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "이력 조회 오류");
     } finally {
@@ -176,5 +180,6 @@ export function useRawMaterialUsageLog(refreshToken?: number) {
     rows, rawNameByCode, loading, message,
     applyFormulaSummary, resolveCreatedBy,
     incomingStockRows,
+    stockAdjustmentRows,
   };
 }

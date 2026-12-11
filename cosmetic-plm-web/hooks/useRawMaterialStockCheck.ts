@@ -17,6 +17,10 @@ import {
   logIncomingStockEvents,
   type IncomingStockLogInput,
 } from "@/services/sprint2/rawMaterialIncomingStockLogService";
+import {
+  logStockAdjustmentEvents,
+  type StockAdjustmentLogInput,
+} from "@/services/sprint2/rawMaterialStockAdjustmentLogService";
 import { type ToastState } from "@/components/common/Toast";
 import { todayLocalStr } from "@/lib/localDate";
 
@@ -36,6 +40,9 @@ export type StockRow = {
   incoming_stock: number; // 입고재고량 - 날짜별 직접 입력
   usage_entries: number[]; // 금일사용량을 나눠 입력한 값들 - 합계가 usage_today로 저장됨
   closing_stock: number; // = opening_stock + incoming_stock - sum(usage_entries)
+  // 원장 행 비고(plm_raw_material_stock_ledger.note). "실사 재고 반영"으로 최종재고량을 덮어쓴 행에는
+  // "실사 반영 (시스템 → 실사, 차이)" 문장이 들어가고, 저장하면 원장에도 같이 남는다.
+  note?: string | null;
   openingEditable: boolean; // 이력이 전혀 없는 원료의 최초 등록(baseline)일 때만 true
   // "저장 시점 freeze 방식" 때문에 생길 수 있는 불일치 경고: 이 날짜의 현재재고량(opening_stock)이
   // 이미 저장돼 있는데, 그 값이 "바로 전날(prior) 원장의 최종재고량"과 다르면 표시된다. 전형적인 발생
@@ -66,8 +73,21 @@ function parseDecimal(value: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+// note 문장용 숫자 포맷 - RawMaterialStockPanel.tsx의 fmtKg와 같은 규칙(소수 6자리까지, 뒤쪽 0 제거).
+function fmtKgText(v: number) {
+  return `${v.toFixed(6).replace(/0+$/, "").replace(/\.$/, "") || "0"}kg`;
+}
+
 function recompute(r: StockRow): StockRow {
   return { ...r, closing_stock: r.opening_stock + r.incoming_stock - sumUsage(r.usage_entries) };
+}
+
+// recompute()가 최종재고량을 다시 계산하면서, 이미 "실사 재고 반영"으로 남아 있던 note/대기 중인 조정
+// 이력을 함께 지운다(안 지우면 이력엔 실사값이 남는데 실제 저장되는 최종재고량은 재계산값으로 바뀌어버려서
+// 이력과 실제 값이 어긋난다).
+function recomputeClearingAdjustment(r: StockRow): StockRow {
+  const next = recompute(r);
+  return r.note ? { ...next, note: null } : next;
 }
 
 // ---- "오늘 제조한 처방으로 금일사용량 자동 반영" ----
@@ -113,6 +133,9 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
   // "처방 반영 이력"으로 기록한다(manufacturingList는 반영 즉시 비워지므로 breakdown을 따로 안 쌓아두면
   // 어떤 처방이 반영됐는지 저장 시점엔 알 수 없다). 날짜를 바꾸면 비운다(아래 ledgerDate 이펙트).
   const [pendingFormulaUsageLog, setPendingFormulaUsageLog] = useState<ApplyFormulaLogInput[]>([]);
+  // "실사 재고 반영"으로 최종재고량을 덮어쓴 건을 저장(save) 전까지 모아둔다 - pendingFormulaUsageLog와
+  // 같은 패턴으로, 저장할 때 한꺼번에 "실사 조정 이력"으로 기록한다. 날짜를 바꾸면 비운다.
+  const [pendingStockAdjustmentLog, setPendingStockAdjustmentLog] = useState<StockAdjustmentLogInput[]>([]);
 
   useEffect(() => {
     fetchStockManagedRawMaterials()
@@ -168,6 +191,9 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
             // 저장된 값은 합계 1개뿐이라, 다시 열람할 때는 입력칸 1개에 그 합계를 그대로 보여준다.
             usage_entries: [Number(existing.usage_today)],
             closing_stock: Number(existing.closing_stock), openingEditable: false,
+            // 저장된 비고(실사 반영 문장 등)를 그대로 불러온다 - 안 불러오면 이 날짜를 다시 저장할 때
+            // save()의 note: r.note ?? null 때문에 비고가 null로 지워진다.
+            note: existing.note ?? null,
             openingMismatch, originalUsageToday: Number(existing.usage_today),
             originalIncomingStock: Number(existing.incoming_stock || 0),
           };
@@ -202,6 +228,7 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
     setQtyStaged(null);
     setQtyStagedQtyKg("");
     setPendingFormulaUsageLog([]);
+    setPendingStockAdjustmentLog([]);
   }, [ledgerDate]);
 
   useEffect(() => {
@@ -212,43 +239,53 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
 
   function updateIncoming(rawCode: string, value: string) {
     const incoming = parseDecimal(value);
-    setRows((prev) => prev.map((r) => (r.raw_code === rawCode ? recompute({ ...r, incoming_stock: incoming }) : r)));
+    const hadNote = rows.find((r) => r.raw_code === rawCode)?.note;
+    setRows((prev) => prev.map((r) => (r.raw_code === rawCode ? recomputeClearingAdjustment({ ...r, incoming_stock: incoming }) : r)));
+    if (hadNote) setPendingStockAdjustmentLog((prev) => prev.filter((e) => e.raw_code !== rawCode));
   }
 
   function updateOpeningBaseline(rawCode: string, value: string) {
     const opening = parseDecimal(value);
-    setRows((prev) => prev.map((r) => (r.raw_code === rawCode ? recompute({ ...r, opening_stock: opening }) : r)));
+    const hadNote = rows.find((r) => r.raw_code === rawCode)?.note;
+    setRows((prev) => prev.map((r) => (r.raw_code === rawCode ? recomputeClearingAdjustment({ ...r, opening_stock: opening }) : r)));
+    if (hadNote) setPendingStockAdjustmentLog((prev) => prev.filter((e) => e.raw_code !== rawCode));
   }
 
   function updateUsageEntry(rawCode: string, index: number, value: string) {
     const usage = parseDecimal(value);
+    const hadNote = rows.find((r) => r.raw_code === rawCode)?.note;
     setRows((prev) =>
       prev.map((r) => {
         if (r.raw_code !== rawCode) return r;
         const entries = r.usage_entries.map((v, i) => (i === index ? usage : v));
-        return recompute({ ...r, usage_entries: entries });
+        return recomputeClearingAdjustment({ ...r, usage_entries: entries });
       })
     );
+    if (hadNote) setPendingStockAdjustmentLog((prev) => prev.filter((e) => e.raw_code !== rawCode));
   }
 
   function addUsageEntry(rawCode: string) {
+    const hadNote = rows.find((r) => r.raw_code === rawCode)?.note;
     setRows((prev) =>
       prev.map((r) => {
         if (r.raw_code !== rawCode || r.usage_entries.length >= MAX_USAGE_ENTRIES) return r;
-        return recompute({ ...r, usage_entries: [...r.usage_entries, 0] });
+        return recomputeClearingAdjustment({ ...r, usage_entries: [...r.usage_entries, 0] });
       })
     );
+    if (hadNote) setPendingStockAdjustmentLog((prev) => prev.filter((e) => e.raw_code !== rawCode));
   }
 
   function removeUsageEntry(rawCode: string, index: number) {
+    const hadNote = rows.find((r) => r.raw_code === rawCode)?.note;
     setRows((prev) =>
       prev.map((r) => {
         if (r.raw_code !== rawCode) return r;
         const entries = r.usage_entries.filter((_, i) => i !== index);
         // 최소 1칸은 항상 남겨둔다(0으로 리셋) - 화면에서 입력칸이 완전히 사라지지 않도록.
-        return recompute({ ...r, usage_entries: entries.length > 0 ? entries : [0] });
+        return recomputeClearingAdjustment({ ...r, usage_entries: entries.length > 0 ? entries : [0] });
       })
     );
+    if (hadNote) setPendingStockAdjustmentLog((prev) => prev.filter((e) => e.raw_code !== rawCode));
   }
 
   // 제조 목록(처방 + 제조량)에 담긴 처방들의 BOM 비율 × 제조량을 raw_code 기준으로 합산한다 - 여러
@@ -348,6 +385,7 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
       setMessage("제조 목록에 처방을 먼저 담으세요.");
       return;
     }
+    const clearedCodes = rows.filter((r) => requiredUsageByRawCode.has(r.raw_code) && r.note).map((r) => r.raw_code);
     setRows((prev) =>
       prev.map((r) => {
         const hit = requiredUsageByRawCode.get(r.raw_code);
@@ -359,9 +397,12 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
           : r.usage_entries.length < MAX_USAGE_ENTRIES
           ? [...r.usage_entries, amount]
           : r.usage_entries.map((v, i) => (i === r.usage_entries.length - 1 ? v + amount : v));
-        return recompute({ ...r, usage_entries: entries });
+        return recomputeClearingAdjustment({ ...r, usage_entries: entries });
       })
     );
+    if (clearedCodes.length > 0) {
+      setPendingStockAdjustmentLog((prev) => prev.filter((e) => !clearedCodes.includes(e.raw_code)));
+    }
 
     // 처방별로 어떤 원료에 얼마씩 반영됐는지 지금(반영 시점) 미리 계산해서 모아둔다 - manufacturingList는
     // 바로 아래에서 비우기 때문에, 저장 시점에는 "어떤 처방이었는지" 정보가 이미 사라진 뒤라서다.
@@ -382,6 +423,53 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
     setManufacturingList([]);
   }
 
+  // ---- "실사 재고 반영" ----
+  // 요청사항: 현장에서 실사한 원료 재고량을 CSV로 내려받아 기입한 뒤 업로드하면, 일일이 원료를 찾아 입력하지
+  // 않고 최종재고량에 반영되게. 업로드된 실사값으로 최종재고량을 직접 덮어쓴다 - recompute()를 부르지 않으므로
+  // 현재재고량/입고재고량/금일사용량은 그대로 남고, 그 차이는 note와 실사 조정 이력으로 남긴다. "오늘 제조한
+  // 처방 반영"과 같이 화면의 표만 바뀌고, 맨 아래 "저장"을 눌러야 실제로 저장된다.
+  function applyUploadedCounts(entries: { raw_code: string; counted: number }[]): {
+    appliedCount: number; unchangedCount: number; notFound: string[];
+  } {
+    const countedByCode = new Map(entries.map((e) => [e.raw_code, e.counted]));
+    const rowByCode = new Map(rows.map((r) => [r.raw_code, r]));
+    const notFound: string[] = [];
+    let unchangedCount = 0;
+    const updated = new Map<string, StockRow>();
+    const newLogEntries: StockAdjustmentLogInput[] = [];
+
+    for (const [rawCode, counted] of countedByCode) {
+      const r = rowByCode.get(rawCode);
+      if (!r) {
+        notFound.push(rawCode);
+        continue;
+      }
+      // 이미 시스템 값과 같으면(부동소수점 오차 범위) 건드리지 않는다.
+      if (Math.abs(counted - r.closing_stock) <= 1e-6) {
+        unchangedCount += 1;
+        continue;
+      }
+      const diff = counted - r.closing_stock;
+      const sign = diff > 0 ? "+" : "-";
+      updated.set(rawCode, {
+        ...r,
+        closing_stock: counted,
+        note: `실사 반영 (시스템 ${fmtKgText(r.closing_stock)} → 실사 ${fmtKgText(counted)}, 차이 ${sign}${fmtKgText(Math.abs(diff))})`,
+      });
+      newLogEntries.push({
+        raw_code: rawCode, ledger_date: ledgerDate,
+        old_closing_stock: r.closing_stock, new_closing_stock: counted,
+        created_by: auth.profile?.email || null,
+      });
+    }
+
+    if (updated.size > 0) {
+      setRows((prev) => prev.map((r) => updated.get(r.raw_code) ?? r));
+      setPendingStockAdjustmentLog((prev) => [...prev, ...newLogEntries]);
+    }
+    return { appliedCount: updated.size, unchangedCount, notFound };
+  }
+
   async function save() {
     setSaving(true);
     setMessage("");
@@ -394,11 +482,12 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
       // 그래서 "최초 등록 대상이면서 이번 저장에서 아무것도 입력하지 않은" 행은 저장 대상에서 제외해
       // 다음에 열었을 때도 계속 최초 등록 입력칸으로 남아있게 한다.
       const payload: StockLedgerRow[] = rows
-        .filter((r) => !(r.openingEditable && r.opening_stock === 0 && r.incoming_stock === 0 && sumUsage(r.usage_entries) === 0))
+        .filter((r) => !(r.openingEditable && r.opening_stock === 0 && r.incoming_stock === 0 && sumUsage(r.usage_entries) === 0 && r.closing_stock === 0))
         .map((r) => ({
           raw_code: r.raw_code, ledger_date: ledgerDate,
           opening_stock: r.opening_stock, incoming_stock: r.incoming_stock,
           usage_today: sumUsage(r.usage_entries), closing_stock: r.closing_stock,
+          note: r.note ?? null,
         }));
 
       // "수정 이력" 대상 판정: 이 날짜에 이미 저장된 적이 있는 행(originalUsageToday가 있음) 중,
@@ -435,12 +524,15 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
         if (pendingFormulaUsageLog.length > 0) await logFormulaApplyEvents(pendingFormulaUsageLog);
         if (manualEdits.length > 0) await logManualEditEvents(manualEdits);
         if (incomingStockEdits.length > 0) await logIncomingStockEvents(incomingStockEdits);
+        if (pendingStockAdjustmentLog.length > 0) await logStockAdjustmentEvents(pendingStockAdjustmentLog);
         setPendingFormulaUsageLog([]);
+        setPendingStockAdjustmentLog([]);
         await loadForDate(ledgerDate);
         setMessage("저장 완료");
         setToast({ type: "success", text: "저장 완료" });
       } catch (logErr) {
         setPendingFormulaUsageLog([]);
+        setPendingStockAdjustmentLog([]);
         await loadForDate(ledgerDate);
         const logErrText =
           "저장은 완료됐지만 사용량 이력 기록에는 실패했습니다: " +
@@ -467,5 +559,7 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
     qtyStaged, stageQtyFormula, cancelQtyStaged, qtyStagedQtyKg, setQtyStagedQtyKg, qtyAdding, addQtyStagedToList,
     manufacturingList, updateManufacturingListQty, removeFromManufacturingList,
     requiredUsagePreview, applyManufacturingUsage,
+    // 실사 재고 반영
+    applyUploadedCounts,
   };
 }
