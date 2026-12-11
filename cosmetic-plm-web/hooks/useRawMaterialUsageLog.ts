@@ -151,9 +151,11 @@ export function useRawMaterialUsageLog(refreshToken?: number) {
     } else if (p === "month") {
       const d = new Date();
       const f = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`;
+      const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      const t = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(lastDay)}`;
       setDateFromState(f);
-      setDateToState(today);
-      load(f, today, keyword);
+      setDateToState(t);
+      load(f, t, keyword);
     }
     // "custom"은 버튼이 따로 없다 - 아래 날짜 입력칸을 직접 고치면 setCustomDateFrom/To가 자동 전환한다.
   }
