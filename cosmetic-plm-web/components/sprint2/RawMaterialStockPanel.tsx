@@ -90,6 +90,9 @@ export default function RawMaterialStockPanel({ refreshTick }: { refreshTick?: n
   const [countPreview, setCountPreview] = useState<CountPreviewRow[]>([]);
   const [countNotice, setCountNotice] = useState("");
 
+  // 이미 반영된 처방 제조량 수정 - 배치 key별 입력 중인 제조량(없으면 현재 target_qty_kg를 보여준다)
+  const [batchQtyInputs, setBatchQtyInputs] = useState<Record<string, string>>({});
+
   useEffect(() => {
     setCurrentPage(1);
     // 날짜를 바꾸면 이전 날짜 기준으로 만든 실사 미리보기는 비교 기준이 달라지므로 비운다.
@@ -180,6 +183,25 @@ export default function RawMaterialStockPanel({ refreshTick }: { refreshTick?: n
     s.setToast({ type: "success", text });
     setCountNotice(text);
     setCountPreview([]);
+  }
+
+  function applyBatchQty(batchKey: string, currentQty: number) {
+    const raw = batchQtyInputs[batchKey] ?? String(currentQty);
+    const qty = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(qty) || qty <= 0) {
+      s.setToast({ type: "error", text: "제조량(kg)을 0보다 큰 숫자로 입력해주세요." });
+      return;
+    }
+    const result = s.adjustFormulaBatchQty(batchKey, qty);
+    let text = `${result.appliedCount}개 원료에 반영했습니다. 아래 표에서 확인 후 저장을 눌러주세요.`;
+    if (result.notFound.length > 0) text += ` 원료관리 대상 목록에 없는 코드: ${result.notFound.join(", ")}`;
+    s.setToast({ type: "success", text });
+    // 반영 후엔 입력칸이 갱신된 현재 제조량을 다시 보여주도록 로컬 입력값을 지운다.
+    setBatchQtyInputs((prev) => {
+      const next = { ...prev };
+      delete next[batchKey];
+      return next;
+    });
   }
 
   function updateSearchTerm(value: string) {
@@ -323,6 +345,35 @@ export default function RawMaterialStockPanel({ refreshTick }: { refreshTick?: n
 
             <button className="v50-button" onClick={s.applyManufacturingUsage}>금일사용량에 반영</button>
           </>
+        )}
+      </section>
+
+      <section className="v50-panel" style={{ marginBottom: 18 }}>
+        <h2>이미 반영된 처방 제조량 수정</h2>
+        <p className="v50-desc" style={{ marginBottom: 10 }}>
+          오늘 날짜에 이미 반영(저장)한 처방의 제조량이 나중에 바뀌면, 처방을 다시 검색하지 않고 아래에서 제조량만
+          고쳐서 적용하세요. 비율대로 원료별 금일사용량 차이만 반영되고, 바로 저장되지는 않으니 맨 아래
+          &lsquo;저장&rsquo;을 눌러야 합니다.
+        </p>
+        {s.appliedFormulaBatches.length === 0 ? (
+          <p style={{ color: "#475569", fontSize: 13, margin: "6px 0" }}>오늘 반영된 처방이 없습니다.</p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {s.appliedFormulaBatches.map((batch) => (
+              <div key={batch.key} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", background: "#f8fafc", padding: "8px 12px", borderRadius: 8 }}>
+                <span style={{ fontWeight: 800 }}>
+                  {batch.formula_name || batch.formula_code || "-"}({batch.confirmed_code || "-"}) · 반영 원료 {batch.entries.length}건
+                </span>
+                <input
+                  className="v50-input" type="number" style={{ width: 120 }}
+                  value={batchQtyInputs[batch.key] ?? String(batch.target_qty_kg)}
+                  onChange={(e) => setBatchQtyInputs((prev) => ({ ...prev, [batch.key]: e.target.value }))}
+                  placeholder="제조량(kg)"
+                />
+                <button className="v50-button-light" onClick={() => applyBatchQty(batch.key, batch.target_qty_kg)}>수정 반영</button>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 

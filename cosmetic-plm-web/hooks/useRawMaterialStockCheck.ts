@@ -10,7 +10,7 @@ import { fetchSprint1FormulaLines } from "@/services/sprint1/formulaCoreService"
 import { sumRequiredByRawCode } from "@/services/sprint2/manufacturingQtyReviewService";
 import { useSprint1Auth } from "@/hooks/useSprint1Auth";
 import {
-  logFormulaApplyEvents, logManualEditEvents,
+  fetchUsageLog, logFormulaApplyEvents, logManualEditEvents,
   type ApplyFormulaLogInput, type ManualEditLogInput,
 } from "@/services/sprint2/rawMaterialUsageLogService";
 import {
@@ -57,6 +57,18 @@ export type StockRow = {
   // 이미 저장돼 있던 입고재고량 - "입고재고량 반영 이력" 판정 기준값(originalUsageToday와 동일한 방식).
   // 이 날짜에 저장된 적이 없으면 null(비교할 "이전 값"이 없음 - 최초 입력으로 기록됨).
   originalIncomingStock: number | null;
+};
+
+export type AppliedFormulaBatch = {
+  key: string;
+  ledger_date: string;
+  confirmed_code: string | null;
+  formula_code: string | null;
+  formula_revision: string | null;
+  formula_name: string | null;
+  target_qty_kg: number;
+  created_at: string | undefined;
+  entries: { raw_code: string; applied_usage: number }[];
 };
 
 function sumUsage(entries: number[]) {
@@ -136,6 +148,7 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
   // "실사 재고 반영"으로 최종재고량을 덮어쓴 건을 저장(save) 전까지 모아둔다 - pendingFormulaUsageLog와
   // 같은 패턴으로, 저장할 때 한꺼번에 "실사 조정 이력"으로 기록한다. 날짜를 바꾸면 비운다.
   const [pendingStockAdjustmentLog, setPendingStockAdjustmentLog] = useState<StockAdjustmentLogInput[]>([]);
+  const [appliedFormulaBatches, setAppliedFormulaBatches] = useState<AppliedFormulaBatch[]>([]);
 
   useEffect(() => {
     fetchStockManagedRawMaterials()
@@ -470,6 +483,125 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
     return { appliedCount: updated.size, unchangedCount, notFound };
   }
 
+  // 이 날짜(ledgerDate)에 이미 "처방 반영"으로 저장된 건들을, 나중에 제조량만 바꿔서 다시 적용할 수
+  // 있도록 사용량 이력에서 다시 읽어온다. applyFormulaSummary(useRawMaterialUsageLog)와 같은 방식으로
+  // 묶되, 원료별 raw_code/applied_usage까지 전부 남겨둔다(비율 계산에 필요).
+  async function loadAppliedFormulaBatches(date: string) {
+    try {
+      const logRows = await fetchUsageLog({ dateFrom: date, dateTo: date });
+      const groups = new Map<string, AppliedFormulaBatch>();
+      for (const r of logRows) {
+        if (r.event_type !== "apply_formula") continue;
+        // fetchUsageLog가 created_at 내림차순이라, 같은 그룹키를 처음 만나는 행이 가장 최근 기록(=현재 배치)이다.
+        const groupKey = `${r.ledger_date}|${r.formula_code || ""}|${r.formula_revision || ""}`;
+        const existing = groups.get(groupKey);
+        const entry = { raw_code: r.raw_code, applied_usage: Number(r.applied_usage || 0) };
+        if (!existing) {
+          groups.set(groupKey, {
+            key: groupKey, ledger_date: r.ledger_date,
+            confirmed_code: r.confirmed_code ?? null, formula_code: r.formula_code ?? null,
+            formula_revision: r.formula_revision ?? null, formula_name: r.formula_name ?? null,
+            target_qty_kg: Number(r.target_qty_kg || 0), created_at: r.created_at,
+            entries: [entry],
+          });
+        } else if (r.created_at === existing.created_at) {
+          existing.entries.push(entry);
+        }
+        // created_at이 다르면(더 오래된 기록) 무시 - 이미 수정으로 대체된 과거 배치.
+      }
+      setAppliedFormulaBatches(
+        Array.from(groups.values()).sort((a, b) => ((a.created_at || "") < (b.created_at || "") ? 1 : -1))
+      );
+    } catch {
+      setAppliedFormulaBatches([]);
+    }
+  }
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadAppliedFormulaBatches(ledgerDate);
+  }, [ledgerDate]);
+
+  // 이미 반영된 처방 배치의 제조량을 새 값으로 바꾼다 - 원료 검색/재추가 없이, 저장된 비율대로 원료별
+  // 차이만 금일사용량에 더한다(recompute가 아니라 수동 가감이라 recomputeClearingAdjustment를 써서
+  // 혹시 그 행에 실사 반영 note가 있었으면 함께 지운다). 표만 바뀌고 "저장"을 눌러야 실제로 저장되며,
+  // 저장 시 기존 "수정 이력" 자동 감지가 금일사용량 변경을 그대로 기록한다.
+  function adjustFormulaBatchQty(key: string, newQtyKg: number): { appliedCount: number; notFound: string[] } {
+    const batch = appliedFormulaBatches.find((b) => b.key === key);
+    if (!batch || !(batch.target_qty_kg > 0) || !(newQtyKg > 0)) return { appliedCount: 0, notFound: [] };
+
+    const ratio = newQtyKg / batch.target_qty_kg;
+    const newAmountByCode = new Map<string, number>();
+    const deltaByCode = new Map<string, number>();
+    for (const e of batch.entries) {
+      const newAmount = Math.round(e.applied_usage * ratio * 1e6) / 1e6;
+      newAmountByCode.set(e.raw_code, newAmount);
+      deltaByCode.set(e.raw_code, newAmount - e.applied_usage);
+    }
+
+    const rowCodes = new Set(rows.map((r) => r.raw_code));
+    const notFound = [...deltaByCode.keys()].filter((code) => !rowCodes.has(code));
+    // 반영 건수는 setRows 업데이트 함수 안에서 세면 안 된다 - React가 그 함수를 나중(다음 렌더)에 실행해서
+    // 이 함수가 리턴하는 시점엔 아직 0이다. 그래서 지금 rows 기준으로 미리 센다.
+    const appliedCount = rows.filter((r) => {
+      const delta = deltaByCode.get(r.raw_code);
+      return delta !== undefined && Math.abs(delta) > 1e-6;
+    }).length;
+
+    setRows((prev) =>
+      prev.map((r) => {
+        const delta = deltaByCode.get(r.raw_code);
+        if (delta === undefined || Math.abs(delta) <= 1e-6) return r;
+        const entries = r.usage_entries.length > 0 ? [...r.usage_entries] : [0];
+        entries[entries.length - 1] = entries[entries.length - 1] + delta;
+        return recomputeClearingAdjustment({ ...r, usage_entries: entries });
+      })
+    );
+
+    // 수정도 "처방 반영" 이력으로 남긴다 - applied_usage는 델타가 아니라 새 제조량 기준 전체 반영량이다(원래
+    // 처방 반영과 같은 의미). 저장 시 이 기록이 가장 최근 created_at이 되어, 다시 불러올 때 이 배치의 "현재"
+    // 제조량으로 쓰인다(새로고침 후 같은 수정을 또 적용해 사용량이 이중으로 빠지는 것을 막는다).
+    const newLogEntries: ApplyFormulaLogInput[] = batch.entries.map((e) => ({
+      raw_code: e.raw_code, ledger_date: batch.ledger_date,
+      formula_code: batch.formula_code || "", formula_revision: batch.formula_revision || "",
+      formula_name: batch.formula_name || undefined, confirmed_code: batch.confirmed_code,
+      target_qty_kg: newQtyKg,
+      applied_usage: newAmountByCode.get(e.raw_code) ?? e.applied_usage,
+      created_by: auth.profile?.email || null,
+    }));
+    // 저장 전에 같은 배치를 여러 번 고치면, 이전 수정분은 지우고 마지막 수정분 1세트만 남긴다 - 여러 세트가
+    // 한 번에 저장되면 created_at이 같아져서 다시 불러올 때 한 배치로 섞여 다음 수정 계산이 틀어진다.
+    setPendingFormulaUsageLog((prev) => [
+      ...prev.filter(
+        (e) =>
+          !(
+            e.ledger_date === batch.ledger_date &&
+            e.formula_code === (batch.formula_code || "") &&
+            e.formula_revision === (batch.formula_revision || "")
+          )
+      ),
+      ...newLogEntries,
+    ]);
+
+    // 다음 수정의 기준이 되도록 화면상 "현재 반영 제조량"을 갱신해둔다(저장 전에도 연속 수정이 맞게 누적되도록).
+    setAppliedFormulaBatches((prev) =>
+      prev.map((b) =>
+        b.key === key
+          ? {
+              ...b,
+              target_qty_kg: newQtyKg,
+              entries: b.entries.map((e) => ({
+                raw_code: e.raw_code,
+                applied_usage: newAmountByCode.get(e.raw_code) ?? e.applied_usage,
+              })),
+            }
+          : b
+      )
+    );
+
+    return { appliedCount, notFound };
+  }
+
   async function save() {
     setSaving(true);
     setMessage("");
@@ -528,12 +660,14 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
         setPendingFormulaUsageLog([]);
         setPendingStockAdjustmentLog([]);
         await loadForDate(ledgerDate);
+        await loadAppliedFormulaBatches(ledgerDate);
         setMessage("저장 완료");
         setToast({ type: "success", text: "저장 완료" });
       } catch (logErr) {
         setPendingFormulaUsageLog([]);
         setPendingStockAdjustmentLog([]);
         await loadForDate(ledgerDate);
+        await loadAppliedFormulaBatches(ledgerDate);
         const logErrText =
           "저장은 완료됐지만 사용량 이력 기록에는 실패했습니다: " +
             (logErr instanceof Error ? logErr.message : String(logErr));
@@ -561,5 +695,7 @@ export function useRawMaterialStockCheck(refreshToken?: number) {
     requiredUsagePreview, applyManufacturingUsage,
     // 실사 재고 반영
     applyUploadedCounts,
+    // 이미 반영된 처방 제조량 수정
+    appliedFormulaBatches, adjustFormulaBatchQty,
   };
 }
