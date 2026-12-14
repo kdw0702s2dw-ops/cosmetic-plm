@@ -143,7 +143,7 @@ export async function findIngredientByInciName(
   if (inciKr) {
     let q = supabaseProductionFinal
       .from("plm_ingredient_dictionary")
-      .select("id, inci_kr, inci_en, cas_no")
+      .select("id, inci_kr, inci_en, cas_no, is_caution")
       .eq("is_active", true)
       .eq("inci_kr", inciKr)
       .limit(1);
@@ -156,7 +156,7 @@ export async function findIngredientByInciName(
     // ilike를 와일드카드(%) 없이 쓰면 대소문자만 무시하는 완전일치가 된다.
     let q = supabaseProductionFinal
       .from("plm_ingredient_dictionary")
-      .select("id, inci_kr, inci_en, cas_no")
+      .select("id, inci_kr, inci_en, cas_no, is_caution")
       .eq("is_active", true)
       .ilike("inci_en", inciEn)
       .limit(1);

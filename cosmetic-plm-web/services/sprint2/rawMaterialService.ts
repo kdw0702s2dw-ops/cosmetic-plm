@@ -298,6 +298,11 @@ async function upsertIngredientDictionary(rm: RawMaterial) {
   const existing = await findIngredientByInciName({ inciKr: rm.inci_kr || undefined, inciEn: rm.inci_en || undefined });
   const existingId = existing?.id ?? null;
 
+  // 전성분관리에서 "주의"로 표시해 둔 항목(예: 정제수 Water/Aqua)은 원료 저장으로 자동 덮어쓰지 않는다 -
+  // 같은 국문명을 쓰는 다른 원료가 영문명을 다르게 입력해뒀다는 이유만으로 전성분관리 마스터 데이터가
+  // 조용히 바뀌는 사고를 막는다. 전성분관리에서 직접 고치거나 주의 플래그를 끄면 다시 자동 반영된다.
+  if (existingId && existing?.is_caution) return;
+
   const fields = {
     inci_en: rm.inci_en || null, inci_kr: rm.inci_kr || null,
     inci_cn: rm.inci_cn || null, inci_jp: rm.inci_jp || null,
