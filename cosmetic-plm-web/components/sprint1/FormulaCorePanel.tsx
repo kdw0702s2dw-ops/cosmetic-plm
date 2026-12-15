@@ -11,6 +11,7 @@ import {
   type CountStat, type YearProductTypeMatrix, type ConfirmationStatsResult,
 } from "@/services/sprint1/formulaStatsService";
 import type { RegulationHit } from "@/services/sprint2/regulationEngineService";
+import { setFormulaDocBasisOverride } from "@/services/sprint2/documentPdfService";
 import Toast, { type ToastState } from "@/components/common/Toast";
 import SearchDropdown from "@/components/common/SearchDropdown";
 import DecimalInput from "@/components/common/DecimalInput";
@@ -139,6 +140,24 @@ export default function FormulaCorePanel() {
 
   function updateFormula(key: string, value: any) {
     s.setFormula({ ...s.formula, [key]: value });
+  }
+
+  // requires_public_basis_docs는 Sprint1Formula 타입에 없지만, openFormula()가 DB 행 전체(select("*"))를
+  // 그대로 펼쳐 담기 때문에 런타임에는 s.formula에 실려 있다 - 이 파일만 고치는 범위라 여기서만 좁혀 읽는다.
+  const requiresPublicBasisDocs = !!(s.formula as { requires_public_basis_docs?: boolean }).requires_public_basis_docs;
+
+  // 문서관리 화면의 "공개처방(일반) 기준으로 발급" 체크박스와 같은 함수/컬럼을 그대로 쓴다. 다른 기본정보
+  // 필드처럼 "저장" 버튼을 기다리지 않고 체크 즉시 DB에 반영한다 - 체크해놓고 저장을 깜빡하는 실수 방지.
+  async function toggleDocBasisOverride(checked: boolean) {
+    if (!canWrite || !s.formula.formula_code || !s.formula.revision) return;
+    try {
+      await setFormulaDocBasisOverride(s.formula.formula_code, s.formula.revision, checked);
+      updateFormula("requires_public_basis_docs", checked);
+      // 처방 목록의 "공개처방 전용" 배지도 목록을 다시 불러오지 않고 바로 바뀌게 한다.
+      s.updateFormulaInList(s.formula.formula_code, s.formula.revision, { requires_public_basis_docs: checked });
+    } catch (e) {
+      setToast({ type: "error", text: `설정 실패: ${e instanceof Error ? e.message : String(e)}` });
+    }
   }
 
   // BOM 표시 순서: Phase 오름차순 -> 그 안에서 phase_seq 오름차순(없으면 line_no로 대체).
@@ -440,7 +459,15 @@ export default function FormulaCorePanel() {
               {visibleRows.map(({ key, rep, revisions, pickedRevision, pickedRow }) => {
                 return (
                 <tr key={key}>
-                  <td>{rep.formula_code}</td><td>{rep.confirmed_code || "-"}</td><td>{rep.formula_name}</td>
+                  <td>{rep.formula_code}</td><td>{rep.confirmed_code || "-"}</td>
+                  <td>
+                    {rep.formula_name}
+                    {pickedRow.requires_public_basis_docs && (
+                      <span className="v50-badge warn" style={{ marginLeft: 6 }} title="서류는 공개처방(일반) 기준으로 발급해야 하는 예외 처방">
+                        공개처방 전용
+                      </span>
+                    )}
+                  </td>
                   {/* 고객사/담당 연구원은 처방 기본정보(customer/assigned_researcher)에서 그대로 가져온다 -
                       현재 선택된 Revision 기준으로 보여준다(Revision마다 값이 다를 수 있음) */}
                   <td>{pickedRow.customer || "-"}</td>
@@ -535,6 +562,22 @@ export default function FormulaCorePanel() {
           </label>
           <Input label="칼선정보" value={s.formula.cutting_line_info} onChange={(v) => updateFormula("cutting_line_info", v)} />
         </div>
+
+        {canWrite && s.selected && (
+          <div style={{ marginTop: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: "#b45309", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={requiresPublicBasisDocs}
+                onChange={(e) => toggleDocBasisOverride(e.target.checked)}
+              />
+              이 처방은 서류를 공개처방(일반) 기준으로 발급 (제조는 원처방 유지, 예외 처방)
+            </label>
+            <p style={{ color: "#94a3b8", fontSize: 12, margin: "4px 0 0" }}>
+              체크 즉시 저장됩니다(아래 &quot;저장&quot; 버튼과 무관). 문서관리 화면에서 이 처방의 서류 발급 시 경고가 함께 표시됩니다.
+            </p>
+          </div>
+        )}
 
         <div style={{ marginTop: 10 }}>
           <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6 }}>샘플 사진 (전달받은 실물 샘플)</div>

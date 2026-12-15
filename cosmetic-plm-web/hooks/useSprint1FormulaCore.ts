@@ -445,6 +445,14 @@ export function useSprint1FormulaCore({ canWrite }: { canWrite: boolean }) {
     });
   }
 
+  // 저장 버튼 없이 바로 DB에 반영되는 필드(예: 서류 공개처방 기준 발급 예외 지정)를 바꾼 뒤, 처방 목록의 해당 행만
+  // 같은 값으로 맞춘다 - ensureInFormulas와 같은 formula_code+revision 매칭이고, 목록에 없으면 아무것도 안 한다.
+  function updateFormulaInList(formulaCode: string, revision: string, patch: Record<string, unknown>) {
+    setFormulas((prev) =>
+      prev.map((f) => (f.formula_code === formulaCode && f.revision === revision ? { ...f, ...patch } : f))
+    );
+  }
+
   async function openFormula(f: any) {
     setSelected(f);
     setFormula({ ...emptyFormula, ...f });
@@ -979,7 +987,7 @@ export function useSprint1FormulaCore({ canWrite }: { canWrite: boolean }) {
   }, [rawCodeKey]);
 
   return {
-    formulas, lines, formula, setFormula, keyword, setKeyword,
+    formulas, updateFormulaInList, lines, formula, setFormula, keyword, setKeyword,
     selected, message, loading, total, cost, inciList, mergedInciRows,
     inciBasis, setInciBasis, dryInciError,
     waterLine, waterFillPercentage, applyWaterFillPercentage,
