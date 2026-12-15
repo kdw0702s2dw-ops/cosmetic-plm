@@ -572,6 +572,16 @@ export default function RawMaterialPurchaseOrderManager({
                     결제조건: {companyInfoById.get(g.key)!.payment_terms}
                   </span>
                 )}
+                {(companyInfoById.get(g.key)?.email_order || companyInfoById.get(g.key)?.email) && (
+                  <span style={{ fontSize: 12, color: "#2563eb", fontWeight: 700, background: "#eff6ff", padding: "2px 8px", borderRadius: 999 }}>
+                    발주용: {companyInfoById.get(g.key)!.email_order || companyInfoById.get(g.key)!.email}
+                  </span>
+                )}
+                {(companyInfoById.get(g.key)?.email_tax_invoice || companyInfoById.get(g.key)?.email) && (
+                  <span style={{ fontSize: 12, color: "#2563eb", fontWeight: 700, background: "#eff6ff", padding: "2px 8px", borderRadius: 999 }}>
+                    세금계산서: {companyInfoById.get(g.key)!.email_tax_invoice || companyInfoById.get(g.key)!.email}
+                  </span>
+                )}
               </span>
               <div style={{ display: "flex", gap: 14, fontSize: 12, fontWeight: 700 }}>
                 <span style={{ color: g.unpaidTotal > 0 ? "#dc2626" : "#94a3b8" }}>미결제 {formatCurrency(g.unpaidTotal)}원</span>

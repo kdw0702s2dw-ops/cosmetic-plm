@@ -569,11 +569,11 @@ export default function RawMaterialManager() {
               ...rm,
               supplier: patch.value,
               supplier_company_id: patch.companyId,
-              email: patch.email ?? rm.email,
+              email: patch.emailSample ?? patch.email ?? rm.email,
               phone: patch.phone ?? rm.phone,
             })}
           />
-          <Field label="이메일"><input className="v50-input" type="email" value={rm.email || ""} onChange={(e) => setRm({ ...rm, email: e.target.value })} /></Field>
+          <Field label="이메일 (샘플 의뢰용)"><input className="v50-input" type="email" value={rm.email || ""} onChange={(e) => setRm({ ...rm, email: e.target.value })} /></Field>
           <Field label="전화번호"><input className="v50-input" value={rm.phone || ""} onChange={(e) => setRm({ ...rm, phone: e.target.value })} /></Field>
           <Field label="단가">
             <DecimalInput

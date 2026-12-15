@@ -13,7 +13,7 @@ import Toast, { type ToastState } from "@/components/common/Toast";
 import "@/styles/enterprise-v50.css";
 
 const emptyCompany: Company = {
-  category: [], name_kr: "", name_en: "", country: "", phone: "", email: "", note: "", payment_terms: "", is_active: true,
+  category: [], name_kr: "", name_en: "", country: "", phone: "", email: "", email_sample: "", email_order: "", email_tax_invoice: "", note: "", payment_terms: "", is_active: true,
 };
 
 export default function CompanyManager() {
@@ -219,6 +219,15 @@ export default function CompanyManager() {
           </Field>
           <Field label="이메일">
             <input className="v50-input" type="email" value={company.email || ""} onChange={(e) => setCompany({ ...company, email: e.target.value })} />
+          </Field>
+          <Field label="샘플 의뢰용 이메일">
+            <input className="v50-input" type="email" value={company.email_sample || ""} onChange={(e) => setCompany({ ...company, email_sample: e.target.value })} />
+          </Field>
+          <Field label="발주용 이메일">
+            <input className="v50-input" type="email" value={company.email_order || ""} onChange={(e) => setCompany({ ...company, email_order: e.target.value })} />
+          </Field>
+          <Field label="세금계산서 이메일">
+            <input className="v50-input" type="email" value={company.email_tax_invoice || ""} onChange={(e) => setCompany({ ...company, email_tax_invoice: e.target.value })} />
           </Field>
           <Field label="결제조건">
             <input className="v50-input" value={company.payment_terms || ""} onChange={(e) => setCompany({ ...company, payment_terms: e.target.value })}

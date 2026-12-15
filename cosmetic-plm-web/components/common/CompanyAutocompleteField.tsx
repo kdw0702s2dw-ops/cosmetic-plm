@@ -24,7 +24,7 @@ export default function CompanyAutocompleteField({
   // email/phone은 업체(공급사 등)에 등록된 연락처를 선택 시점에 함께 넘겨서, 호출부가 자신의
   // 이메일/전화번호 칸을 자동으로 채울 수 있게 한다 (업체에 값이 없으면 undefined, 해당 칸이 없는
   // 호출부는 그냥 무시하면 됨).
-  onChange: (patch: { value: string; companyId: string | null; email?: string; phone?: string }) => void;
+  onChange: (patch: { value: string; companyId: string | null; email?: string; phone?: string; emailSample?: string }) => void;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [hits, setHits] = useState<Company[]>([]);
@@ -98,7 +98,7 @@ export default function CompanyAutocompleteField({
     const matchedKr = !!hit.name_kr && hit.name_kr.toLowerCase().includes(kw);
     const matchedEn = !!hit.name_en && hit.name_en.toLowerCase().includes(kw);
     const chosen = matchedKr ? hit.name_kr! : matchedEn ? hit.name_en! : hit.name_kr || hit.name_en || "";
-    onChange({ value: chosen, companyId: hit.id!, email: hit.email || undefined, phone: hit.phone || undefined });
+    onChange({ value: chosen, companyId: hit.id!, email: hit.email || undefined, phone: hit.phone || undefined, emailSample: hit.email_sample || undefined });
     setOpen(false);
     setHits([]);
   }

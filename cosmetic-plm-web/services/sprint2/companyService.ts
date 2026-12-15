@@ -16,6 +16,9 @@ export type Company = {
   country?: string;
   phone?: string;
   email?: string;
+  email_sample?: string;
+  email_order?: string;
+  email_tax_invoice?: string;
   note?: string;
   // 결제조건(선결제/익월말 결제 등) - 자유 텍스트, 자동 계산 없음. 담당자가 바뀌어도 발주 업무가
   // 끊기지 않도록 업체 단위로 DB에 기록해두는 용도 (supabase/migrations/37_add_company_payment_terms.sql).
@@ -34,7 +37,10 @@ export async function fetchCompanies(keyword = ""): Promise<Company[]> {
 
   if (keyword.trim()) {
     const k = keyword.trim();
-    q = q.or([orIlike("name_kr", k), orIlike("name_en", k), orIlike("country", k), orIlike("phone", k), orIlike("email", k)].join(","));
+    q = q.or([
+      orIlike("name_kr", k), orIlike("name_en", k), orIlike("country", k), orIlike("phone", k), orIlike("email", k),
+      orIlike("email_sample", k), orIlike("email_order", k), orIlike("email_tax_invoice", k),
+    ].join(","));
   }
   const { data, error } = await q;
   if (error) throw error;
