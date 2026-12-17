@@ -538,11 +538,11 @@ export function useSprint1FormulaCore({ canWrite }: { canWrite: boolean }) {
         .filter((l) => l.raw_code && l.raw_name)
         .map((l) => ({ ...l, formula_code: formula.formula_code, revision: formula.revision }));
 
-      if (linesToSave.length > 0) {
-        await upsertSprint1FormulaLines(linesToSave);
-      }
       if (deletedLineNos.length > 0) {
         await deleteSprint1FormulaLines(formula.formula_code, formula.revision, deletedLineNos);
+      }
+      if (linesToSave.length > 0) {
+        await upsertSprint1FormulaLines(linesToSave);
       }
       await recalcSprint1Formula(formula.formula_code, formula.revision);
 
