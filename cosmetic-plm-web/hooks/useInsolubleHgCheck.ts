@@ -167,6 +167,15 @@ export function useInsolubleHgCheck(refreshToken?: number) {
     setFormula(f);
     setMessage("");
     await loadHistory(f.formula_code, f.revision);
+    // 처방관리 부자재 관리기준을 초기값으로 채운다 - 원단 ↔ 관리기준2(원단), 필름 ↔ 관리기준1(필름1).
+    // 관리기준3(필름2)은 불용성 HG에 대응 항목이 없어 쓰지 않는다. 처방을 바꿀 때마다 덮어쓴다.
+    setHeaderInput((prev) => ({
+      ...prev,
+      fabric_material_code: f.component2_material_code ?? "",
+      fabric_standard_weight: Number(f.component2_material_weight ?? 0),
+      film_material_code: f.component1_material_code ?? "",
+      film_standard_weight: Number(f.component1_material_weight ?? 0),
+    }));
   }
 
   async function loadHistory(formulaCode: string, revision: string) {

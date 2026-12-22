@@ -33,6 +33,14 @@ export type Sprint1Formula = {
   // Revision별로 전달받은 실물 샘플 사진(여러 장 가능) - Supabase Storage(formula-sample-photos 버킷)
   // 공개 URL 목록. 부자재관리의 image_urls(plm_materials)와 동일한 패턴.
   image_urls?: string[] | null;
+  // 부자재 관리기준 3개(관리기준1 필름1 / 관리기준2 원단 / 관리기준3 필름2) - 부자재코드와 10x10cm 중량.
+  // 생산관리 "연구_수용성 HG"/"연구_불용성 HG"에서 처방 선택 시 초기값으로 자동 채워진다.
+  component1_material_code?: string | null;
+  component1_material_weight?: number | null;
+  component2_material_code?: string | null;
+  component2_material_weight?: number | null;
+  component3_material_code?: string | null;
+  component3_material_weight?: number | null;
 };
 
 const FORMULA_SAMPLE_PHOTO_BUCKET = "formula-sample-photos";

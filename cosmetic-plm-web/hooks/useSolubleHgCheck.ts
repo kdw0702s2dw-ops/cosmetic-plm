@@ -147,6 +147,17 @@ export function useSolubleHgCheck(refreshToken?: number) {
     setFormula(f);
     setMessage("");
     await loadHistory(f.formula_code, f.revision);
+    // 처방관리에 등록된 부자재 관리기준 3개를 계산 시작 초기값으로 채운다 - 처방을 바꿀 때마다 덮어써서
+    // 이전 처방 값이 남지 않게 한다(저장 이력이 아니라 초기값일 뿐, 여기서 고쳐서 평소처럼 저장 가능).
+    setHeaderInput((prev) => ({
+      ...prev,
+      component1_raw_code: f.component1_material_code ?? "",
+      component1_weight: Number(f.component1_material_weight ?? 0),
+      component2_raw_code: f.component2_material_code ?? "",
+      component2_weight: Number(f.component2_material_weight ?? 0),
+      component3_raw_code: f.component3_material_code ?? "",
+      component3_weight: Number(f.component3_material_weight ?? 0),
+    }));
   }
 
   async function loadHistory(formulaCode: string, revision: string) {

@@ -68,6 +68,12 @@ const emptyFormula: Sprint1Formula = {
   target_market: "",
   claim: "",
   image_urls: [],
+  component1_material_code: null,
+  component1_material_weight: null,
+  component2_material_code: null,
+  component2_material_weight: null,
+  component3_material_code: null,
+  component3_material_weight: null,
 };
 
 function calcCost(line: Sprint1FormulaLine) {

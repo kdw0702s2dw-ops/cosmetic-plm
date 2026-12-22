@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSprint1FormulaCore } from "@/hooks/useSprint1FormulaCore";
 import { useSprint1Auth } from "@/hooks/useSprint1Auth";
@@ -15,6 +15,8 @@ import { setFormulaDocBasisOverride } from "@/services/sprint2/documentPdfServic
 import Toast, { type ToastState } from "@/components/common/Toast";
 import SearchDropdown from "@/components/common/SearchDropdown";
 import DecimalInput from "@/components/common/DecimalInput";
+import MaterialCodeAutocompleteInput from "@/components/common/MaterialCodeAutocompleteInput";
+import { fetchMaterialByCode } from "@/services/sprint2/materialService";
 import { useAnchorPosition } from "@/hooks/useAnchorPosition";
 import FormulaLoadModal from "@/components/sprint1/FormulaLoadModal";
 import ProductTypeField from "@/components/common/ProductTypeField";
@@ -561,6 +563,19 @@ export default function FormulaCorePanel() {
               onChange={(v) => updateFormula("coating_thickness_mm", v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null)} />
           </label>
           <Input label="칼선정보" value={s.formula.cutting_line_info} onChange={(v) => updateFormula("cutting_line_info", v)} />
+          {COMPONENT_CRITERIA.map((c) => (
+            <ComponentCriteriaField
+              key={c.codeKey}
+              label={c.label}
+              code={s.formula[c.codeKey] || ""}
+              weight={s.formula[c.weightKey] ?? null}
+              onCodeChange={(v) => updateFormula(c.codeKey, v)}
+              onWeightChange={(v) => updateFormula(c.weightKey, v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null)}
+              // 코드와 중량을 한 번에 반영 - updateFormula를 두 번 부르면 둘 다 같은 s.formula에서 펼쳐져서
+              // 먼저 넣은 코드가 두 번째 호출에 덮여 사라진다.
+              onPick={(m) => s.setFormula({ ...s.formula, [c.codeKey]: m.material_code, [c.weightKey]: m.weight_10x10cm ?? null })}
+            />
+          ))}
         </div>
 
         {canWrite && s.selected && (
@@ -924,6 +939,61 @@ function RawMaterialDiffPopover({
         <button type="button" className="v50-button-light" onClick={onClose}>닫기</button>
         <button type="button" className="v50-button" onClick={onApply}>최신값 적용</button>
       </div>
+    </div>
+  );
+}
+
+// 부자재 관리기준 3개 - 라벨은 생산관리 "연구_수용성 HG"와 동일하게 맞춘다.
+const COMPONENT_CRITERIA = [
+  { label: "관리기준1 (필름1)", codeKey: "component1_material_code", weightKey: "component1_material_weight" },
+  { label: "관리기준2 (원단)", codeKey: "component2_material_code", weightKey: "component2_material_weight" },
+  { label: "관리기준3 (필름2)", codeKey: "component3_material_code", weightKey: "component3_material_weight" },
+] as const;
+
+// 부자재코드(자동완성) + 10x10cm 중량 입력. 드롭다운에서 고르지 않고 코드를 직접 타이핑/붙여넣기만 해도,
+// 그 코드가 plm_materials에 있으면 아래에 부자재명을 보여준다(BOM 표의 "전성분: ..." 표시와 같은 패턴).
+// 없는 코드면 아무것도 표시하지 않는다.
+function ComponentCriteriaField({ label, code, weight, onCodeChange, onWeightChange, onPick }: {
+  label: string;
+  code: string;
+  weight: number | null;
+  onCodeChange: (v: string) => void;
+  onWeightChange: (v: string) => void;
+  onPick: (m: { material_code: string; weight_10x10cm?: number | null }) => void;
+}) {
+  // 조회 결과를 "어떤 코드로 조회했는지"와 함께 들고 있다가, 지금 입력값과 같을 때만 보여준다 -
+  // 코드를 지우거나 바꿨을 때 effect 안에서 동기적으로 state를 비우지 않아도 이전 이름이 남지 않는다.
+  const [lookup, setLookup] = useState<{ code: string; name: string } | null>(null);
+  const trimmed = code.trim();
+
+  useEffect(() => {
+    if (!trimmed) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const m = await fetchMaterialByCode(trimmed);
+        if (!cancelled) setLookup(m?.material_name ? { code: trimmed, name: m.material_name } : null);
+      } catch {
+        // 없는 코드(.single() 0행 오류) 등 - 에러는 띄우지 않고 표시만 안 한다.
+        if (!cancelled) setLookup(null);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [trimmed]);
+
+  const materialName = trimmed && lookup && lookup.code === trimmed ? lookup.name : "";
+
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <label style={{ fontWeight: 800 }}>{label}</label>
+      <div style={{ display: "flex", gap: 8 }}>
+        <MaterialCodeAutocompleteInput value={code} onChange={onCodeChange} onPick={onPick} />
+        <DecimalInput className="v50-input" placeholder="중량" style={{ width: 100 }} value={weight} blankOnZero={false} onChange={onWeightChange} />
+      </div>
+      {materialName && <div style={{ fontSize: 11, color: "#64748b" }}>부자재명: {materialName}</div>}
     </div>
   );
 }
