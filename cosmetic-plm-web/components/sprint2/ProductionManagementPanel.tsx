@@ -9,6 +9,7 @@ import RawMaterialUsageStatsPanel from "@/components/sprint2/RawMaterialUsageSta
 import RawMaterialUsageLogPanel from "@/components/sprint2/RawMaterialUsageLogPanel";
 import ManufacturingQtyReviewPanel from "@/components/sprint2/ManufacturingQtyReviewPanel";
 import ProductionSchedulePanel from "@/components/sprint2/ProductionSchedulePanel";
+import ProductionStatusBoardPanel from "@/components/sprint2/ProductionStatusBoardPanel";
 import type { PurchaseOrderDraftResult } from "@/services/sprint2/manufacturingQtyReviewService";
 import "@/styles/enterprise-v50.css";
 
@@ -22,7 +23,14 @@ type ToolRenderContext = {
 // 순서/명칭은 사용자 요청에 따라 지정됨: 생산_일정관리 -> 칭량_원료재고 -> 사용량 통계 -> 사용량 이력
 // -> 생산량 확인 -> 제조량 확인 -> 연구_불용성 HG -> 연구_수용성 HG ("사용량 통계"/"사용량 이력"은
 // 칭량_원료재고 바로 다음에 추가됨 - 같은 원장 데이터를 보는 화면이라 가까이 배치).
+// "생산 현황판"은 생산_일정관리보다 앞, 맨 첫 번째에 추가됨 - 확정 처방의 9단계 진행 상황을 보는 독립 도구.
 const TOOLS: { key: string; label: string; description: string; render: (refreshTick: number, ctx: ToolRenderContext) => React.ReactNode }[] = [
+  {
+    key: "statusBoard",
+    label: "생산 현황판",
+    description: "확정된 처방이 컨펌→원료입고→부자재입고→칭량→제조→코팅→숙성→절단→포장 중 어디까지 진행됐는지 한눈에 봅니다.",
+    render: (refreshTick) => <ProductionStatusBoardPanel refreshTick={refreshTick} />,
+  },
   {
     key: "schedule",
     label: "생산_일정관리",
