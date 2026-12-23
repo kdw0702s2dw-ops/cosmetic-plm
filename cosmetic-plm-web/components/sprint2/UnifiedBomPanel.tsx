@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { useUnifiedBomView } from "@/hooks/useUnifiedBomView";
 import { useSprint1Auth } from "@/hooks/useSprint1Auth";
 import { UNIFIED_BOM_LEVEL_OPTIONS } from "@/services/sprint2/unifiedBomRowsService";
+import FormulaLoadModal from "@/components/sprint1/FormulaLoadModal";
 import "@/styles/enterprise-v50.css";
 
 function fmtDate(v?: string) {
@@ -21,6 +23,12 @@ export default function UnifiedBomPanel() {
   const s = useUnifiedBomView();
   const auth = useSprint1Auth();
   const canEdit = auth.canWriteProduction;
+  // "다른 Revision에서 불러오기" 모달 - 처방관리의 "처방 불러오기"와 같은 FormulaLoadModal을 재사용한다.
+  const [showLoadModal, setShowLoadModal] = useState(false);
+  async function handlePickLoadBom(formulaCode: string, revision: string) {
+    setShowLoadModal(false);
+    await s.loadBomFromRevision(formulaCode, revision);
+  }
 
   return (
     <div className="v50-page">
@@ -76,59 +84,10 @@ export default function UnifiedBomPanel() {
         <>
           <section className="v50-panel" style={{ marginBottom: 18 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h2 style={{ margin: 0 }}>Lot / EXP 선택</h2>
-              {s.selectedLot !== undefined && (
-                <button className="v50-button-light" onClick={s.changeLot}>Lot 변경</button>
-              )}
-            </div>
-            <p style={{ color: "#64748b", fontSize: 13 }}>
-              같은 처방(Revision)이라도 추가 발주로 Lot이 달라지면 BOM(특히 부자재)이 바뀔 수 있어, Lot별로
-              통합 BOM을 따로 관리합니다. Lot 목록은 생산실적관리에 등록된 Lot No./EXP를 그대로 가져옵니다
-              (여기서 새로 만들 수 없으며, 먼저 생산실적관리에 등록해야 합니다).
-            </p>
-            {s.lotLoading ? (
-              <p style={{ color: "#2563eb", fontWeight: 800 }}>Lot 목록 조회 중…</p>
-            ) : s.selectedLot !== undefined ? (
-              <p style={{ color: "#16a34a", fontWeight: 800 }}>
-                선택됨: {s.selectedLot === null
-                  ? "기존 자료 (Lot 미지정)"
-                  : `Lot ${s.selectedLot}${s.productionLots.find((l) => l.lot_no === s.selectedLot)?.exp_date ? ` · EXP ${s.productionLots.find((l) => l.lot_no === s.selectedLot)?.exp_date}` : ""}`}
-              </p>
-            ) : s.productionLots.length === 0 && !s.hasLegacyRows ? (
-              <p style={{ color: "#dc2626", fontWeight: 700 }}>
-                등록된 Lot이 없습니다. 생산실적관리에서 이 처방의 Lot을 먼저 등록한 뒤 다시 와서 선택하세요.
-              </p>
-            ) : (
-              <div className="v50-table-wrap">
-                <table className="v50-table">
-                  <thead><tr><th>Lot No.</th><th>EXP</th><th>생산일자</th><th></th></tr></thead>
-                  <tbody>
-                    {s.productionLots.map((lot) => (
-                      <tr key={lot.id || lot.lot_no}>
-                        <td>{lot.lot_no}</td>
-                        <td>{lot.exp_date || "-"}</td>
-                        <td>{lot.production_date || "-"}</td>
-                        <td><button className="v50-button-light" onClick={() => s.selectLot(lot.lot_no)}>선택</button></td>
-                      </tr>
-                    ))}
-                    {s.hasLegacyRows && (
-                      <tr>
-                        <td colSpan={3} style={{ color: "#64748b" }}>기존 자료 (Lot 미지정 - 이 기능 추가 전에 저장된 내용)</td>
-                        <td><button className="v50-button-light" onClick={() => s.selectLot(null)}>선택</button></td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          {s.selectedLot !== undefined && (
-          <section className="v50-panel" style={{ marginBottom: 18 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <h2 style={{ margin: 0 }}>통합 BOM (완제품 → 충전품 → 절단품 → 코팅품 → 처방 → 부자재)</h2>
               {canEdit && (
                 <div style={{ display: "flex", gap: 8 }}>
+                  <button className="v50-button-light" onClick={() => setShowLoadModal(true)}>다른 Revision에서 불러오기</button>
                   <button className="v50-button-light" onClick={s.addBomRow}>+ 행 추가</button>
                   <button className="v50-button" onClick={s.saveBomRows} disabled={s.saving}>{s.saving ? "저장 중…" : "저장"}</button>
                 </div>
@@ -136,7 +95,9 @@ export default function UnifiedBomPanel() {
             </div>
             <p style={{ color: "#64748b", fontSize: 13 }}>
               현재 열려있는 처방({s.formula.formula_code} / {s.formula.revision})에 자동으로 연결되어 저장됩니다.
-              완제품·충전품·절단품·코팅품·처방·부자재를 모두 한 표에 순서대로 적으세요. 품번은 직접 입력합니다.
+              완제품·충전품·절단품·코팅품·처방·부자재를 이 처방(Revision) 기준으로 공통 관리합니다. 특정 생산에서
+              품목이 바뀌면 해당 행을 수정하거나 새 품번으로 행을 추가하고 변경사항 칸에 사유를 적어 구분하세요.
+              다른 Revision에 등록된 내용을 그대로 가져오려면 &apos;다른 Revision에서 불러오기&apos;를 사용하세요.
               {!canEdit && " (현재 역할은 열람만 가능합니다.)"}
             </p>
             <div className="v50-table-wrap">
@@ -206,7 +167,6 @@ export default function UnifiedBomPanel() {
               </table>
             </div>
           </section>
-          )}
 
           <section className="v50-panel" style={{ marginBottom: 18 }}>
             <h2>원료 BOM (참고)</h2>
@@ -278,6 +238,10 @@ export default function UnifiedBomPanel() {
             </div>
           </section>
         </>
+      )}
+
+      {canEdit && showLoadModal && (
+        <FormulaLoadModal onClose={() => setShowLoadModal(false)} onPick={handlePickLoadBom} />
       )}
     </div>
   );

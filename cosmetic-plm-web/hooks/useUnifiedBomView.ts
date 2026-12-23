@@ -6,10 +6,8 @@ import { fetchSprint1FormulaLines, type Sprint1Formula, type Sprint1FormulaLine 
 import { fetchInsolubleHgSheets, type InsolubleHgSheet } from "@/services/sprint2/insolubleHgService";
 import { fetchSolubleHgSheets, type SolubleHgSheet } from "@/services/sprint2/solubleHgService";
 import { fetchMaterialsByCodes } from "@/services/sprint2/materialService";
-import { fetchProductionRecords, type ProductionRecord } from "@/services/sprint2/productionRecordService";
 import {
   fetchUnifiedBomRows,
-  hasLegacyUnifiedBomRows,
   saveUnifiedBomRows,
   type UnifiedBomRow,
 } from "@/services/sprint2/unifiedBomRowsService";
@@ -19,24 +17,14 @@ import {
 // 읽기 전용 정보(원료 BOM, 필름·원단·칼선)를 한 화면에 모아서 보여준다. ②는 각자의 원래 화면
 // (처방관리/생산관리)에서 그대로 입력/수정하고 여기서는 참고만 한다.
 //
-// 추가 발주되면 같은 처방(같은 Revision)이라도 Lot마다 BOM(특히 부자재)이 달라질 수 있어서, 통합 BOM은
-// 처방+Revision뿐 아니라 Lot 단위로도 구분해서 관리한다. Lot 목록은 통합 BOM이 자체적으로 만들지 않고
-// "생산실적관리"(plm_production_records)에 이미 등록된 Lot No./EXP를 그대로 가져와서 고르게 한다 -
-// 두 화면의 Lot 번호가 항상 일치하게 하기 위함(사용자 확인된 설계). 아직 생산실적이 입력 안 된 Lot은
-// 여기서 미리 만들 수 없고, 생산실적관리에 먼저 등록해야 한다.
+// 통합 BOM은 처방(코드+Revision) 하나에 공통으로 관리한다(lot_no는 항상 null). 특정 생산에서 품목이
+// 바뀌면 품번 자체가 바뀌므로 Lot별로 통째로 나누지 않고, 바뀐 행만 수정하거나 새 품번으로 행을 추가한다.
+// 다른 Revision의 내용을 그대로 쓰려면 loadBomFromRevision()으로 화면에 불러온 뒤 "저장"한다.
 export function useUnifiedBomView() {
   const [keyword, setKeyword] = useState("");
   const [formulas, setFormulas] = useState<Sprint1Formula[]>([]);
   const [formula, setFormula] = useState<Sprint1Formula | null>(null);
   const [searching, setSearching] = useState(false);
-
-  const [productionLots, setProductionLots] = useState<ProductionRecord[]>([]);
-  // 이 컬럼이 생기기 전에 저장된, Lot 지정 없는 기존 자료가 있는지 - 있으면 Lot 선택 목록에
-  // "기존 자료(Lot 미지정)" 항목을 추가로 보여줘서 예전에 입력해둔 내용을 잃어버리지 않게 한다.
-  const [hasLegacyRows, setHasLegacyRows] = useState(false);
-  // undefined = 아직 Lot을 선택하지 않음(선택 화면 표시), null = "기존 자료(Lot 미지정)" 선택,
-  // string = 실제 Lot No. 선택.
-  const [selectedLot, setSelectedLot] = useState<string | null | undefined>(undefined);
 
   const [rawLines, setRawLines] = useState<Sprint1FormulaLine[]>([]);
   const [bomRows, setBomRows] = useState<UnifiedBomRow[]>([]);
@@ -45,7 +33,6 @@ export function useUnifiedBomView() {
   const [materialNames, setMaterialNames] = useState<Map<string, string>>(new Map());
 
   const [loading, setLoading] = useState(false);
-  const [lotLoading, setLotLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -63,20 +50,18 @@ export function useUnifiedBomView() {
   async function selectFormula(f: Sprint1Formula) {
     setFormula(f);
     setMessage("");
-    setSelectedLot(undefined);
     setBomRows([]);
     setLoading(true);
     try {
-      const [lines, lots, legacy, insolubleSheets, solubleSheets] = await Promise.all([
+      // 통합 BOM 행도 Lot 선택을 기다리지 않고 처방 선택 즉시 같이 불러온다(lot_no = null 공통 자료).
+      const [lines, rows, insolubleSheets, solubleSheets] = await Promise.all([
         fetchSprint1FormulaLines(f.formula_code, f.revision),
-        fetchProductionRecords(f.formula_code, f.revision),
-        hasLegacyUnifiedBomRows(f.formula_code, f.revision),
+        fetchUnifiedBomRows(f.formula_code, f.revision, null),
         fetchInsolubleHgSheets(f.formula_code, f.revision),
         fetchSolubleHgSheets(f.formula_code, f.revision),
       ]);
       setRawLines(lines);
-      setProductionLots(lots);
-      setHasLegacyRows(legacy);
+      setBomRows(rows);
       // 조회 함수들은 created_at 내림차순으로 오므로 배열의 첫 번째가 가장 최근 저장분
       const latestIns = insolubleSheets[0] || null;
       const latestSol = solubleSheets[0] || null;
@@ -104,25 +89,23 @@ export function useUnifiedBomView() {
     }
   }
 
-  // Lot 선택(또는 "기존 자료(Lot 미지정)" 선택) - 그 Lot에 저장된 통합 BOM 행만 불러온다.
-  async function selectLot(lotNo: string | null) {
+  // "다른 Revision에서 불러오기" - 다른 처방/Revision에 저장된 통합 BOM을 현재 화면의 표에만 채운다.
+  // 처방관리의 loadFormulaFromCode()와 같은 방식으로 DB에는 아무것도 쓰지 않고, "저장"을 눌러야
+  // 현재 열린 처방(formula_code/revision 그대로)으로 반영된다. 불러온 행의 id/처방키는 원본 것이라
+  // 떼어내고 현재 처방 기준으로 바꿔둔다(saveUnifiedBomRows도 어차피 id 없이 현재 처방키로 새로 넣음).
+  async function loadBomFromRevision(sourceFormulaCode: string, sourceRevision: string) {
     if (!formula) return;
-    setSelectedLot(lotNo);
-    setMessage("");
-    setLotLoading(true);
     try {
-      setBomRows(await fetchUnifiedBomRows(formula.formula_code, formula.revision, lotNo));
+      const source = await fetchUnifiedBomRows(sourceFormulaCode, sourceRevision, null);
+      if (source.length === 0) {
+        setMessage("해당 처방/Revision에는 등록된 통합 BOM이 없습니다.");
+        return;
+      }
+      setBomRows(source.map((r) => ({ ...r, id: undefined, formula_code: formula.formula_code, revision: formula.revision })));
+      setMessage(`${sourceFormulaCode} / ${sourceRevision}의 통합 BOM ${source.length}행을 불러왔습니다. "저장"을 눌러야 반영됩니다.`);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "통합 BOM 조회 오류");
-    } finally {
-      setLotLoading(false);
+      setMessage(e instanceof Error ? e.message : "통합 BOM 불러오기 오류");
     }
-  }
-
-  // Lot 선택 화면으로 돌아간다 (다른 Lot의 내용이 화면에 남아있지 않도록 행 목록을 비운다).
-  function changeLot() {
-    setSelectedLot(undefined);
-    setBomRows([]);
   }
 
   function materialName(code?: string | null) {
@@ -163,14 +146,11 @@ export function useUnifiedBomView() {
   }
 
   async function saveBomRows() {
-    if (!formula || selectedLot === undefined) return;
+    if (!formula) return;
     setSaving(true);
     try {
-      const saved = await saveUnifiedBomRows(formula.formula_code, formula.revision, selectedLot, bomRows);
+      const saved = await saveUnifiedBomRows(formula.formula_code, formula.revision, null, bomRows);
       setBomRows(saved);
-      // 저장 직후 Lot 목록 쪽 상태도 최신으로 맞춘다 - "기존 자료(Lot 미지정)"였던 경우 저장 후에도
-      // 그대로 레거시 상태 유지(행이 남아있으면 hasLegacyRows는 true 그대로).
-      if (selectedLot === null) setHasLegacyRows(saved.length > 0);
       setMessage("통합 BOM 저장 완료");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "통합 BOM 저장 오류");
@@ -181,8 +161,7 @@ export function useUnifiedBomView() {
 
   return {
     keyword, setKeyword, formulas, formula, searching, search, selectFormula,
-    productionLots, hasLegacyRows, selectedLot, selectLot, changeLot, lotLoading,
-    rawLines, bomRows, addBomRow, updateBomRow, removeBomRow, moveBomRowUp, moveBomRowDown, saveBomRows, saving,
+    rawLines, bomRows, loadBomFromRevision, addBomRow, updateBomRow, removeBomRow, moveBomRowUp, moveBomRowDown, saveBomRows, saving,
     latestInsoluble, latestSoluble, materialName,
     loading, message,
   };

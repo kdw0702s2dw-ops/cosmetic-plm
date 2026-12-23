@@ -72,16 +72,3 @@ export async function saveUnifiedBomRows(formulaCode: string, revision: string, 
   if (error) throw error;
   return (data || []) as UnifiedBomRow[];
 }
-
-// Lot 선택 목록에서 "기존 자료(Lot 미지정)" 항목을 보여줄지 판단하기 위한 존재 여부 확인 -
-// lot_no 컬럼이 생기기 전에 저장된 레거시 행이 이 처방+Revision에 있는지만 가볍게 확인한다.
-export async function hasLegacyUnifiedBomRows(formulaCode: string, revision: string): Promise<boolean> {
-  const { count, error } = await supabaseProductionFinal
-    .from("plm_unified_bom_rows")
-    .select("id", { count: "exact", head: true })
-    .eq("formula_code", formulaCode)
-    .eq("revision", revision)
-    .is("lot_no", null);
-  if (error) throw error;
-  return (count || 0) > 0;
-}
