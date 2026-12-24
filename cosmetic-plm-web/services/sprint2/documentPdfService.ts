@@ -462,7 +462,8 @@ table.grid th,table.grid td{border:1px solid #999;padding:6px 8px;font-size:11px
 .box .bt{background:#f3f4f6;text-align:center;font-weight:800;padding:8px;border-bottom:1px solid #888;font-size:13px}
 .box .bb{text-align:center;padding:12px;font-size:12px;line-height:1.7}
 .no-print{margin-top:24px;padding:12px 18px;border:0;border-radius:10px;background:#2563eb;color:white;font-weight:800;cursor:pointer}
-@media print{body{background:white}.page{width:auto;margin:0;border:0;padding:14px}.no-print{display:none}}
+@page{size:auto;margin:0}
+@media print{body{background:white}.page{width:auto;margin:0;border:0;padding:28px}.no-print{display:none}}
 </style>
 </head>
 <body>

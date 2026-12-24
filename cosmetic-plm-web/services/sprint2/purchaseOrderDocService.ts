@@ -154,7 +154,8 @@ export function buildPurchaseOrderHtml(order: PurchaseOrder, supplier: Company |
   table.footer { width:100%; border-collapse:collapse; margin-top:0; }
   table.footer td { border:1px solid #333; padding:6px 9px; font-size:12px; vertical-align:top; }
   .note-cell { white-space:pre-line; }
-  @media print { body { padding:0; } }
+  @page { size: auto; margin: 0; }
+  @media print { body { padding: 20px; } }
 </style></head>
 <body>
   <div class="topline"><span>NO : ${esc(order.order_no || "")}</span><span>PAGE : 1 / 1</span></div>
@@ -612,7 +613,8 @@ export function buildInspectionReportHtml(item: PurchaseOrderItem, order: Purcha
   table.info td { border:1px solid #333; padding:8px 10px; font-size:13px; }
   table.info td.label { background:#f3f4f6; font-weight:700; width:28%; white-space:nowrap; }
   .note-box { border:1px solid #333; min-height:70px; margin-top:4px; padding:8px 10px; white-space:pre-line; font-size:13px; }
-  @media print { body { padding:0; } }
+  @page { size: auto; margin: 0; }
+  @media print { body { padding: 20px; } }
 </style></head>
 <body>
   <div class="doctitle">원료 입고정보</div>
@@ -686,7 +688,8 @@ export function buildIncomingNoticeHtml(
   table.items { width:100%; border-collapse:collapse; }
   table.items th, table.items td { border:1px solid #333; padding:7px 8px; font-size:12.5px; text-align:center; }
   table.items th { background:#f3f4f6; font-weight:700; }
-  @media print { body { padding:0; } }
+  @page { size: auto; margin: 0; }
+  @media print { body { padding: 20px; } }
 </style></head>
 <body>
   <div class="doctitle">원료 발주 안내서</div>

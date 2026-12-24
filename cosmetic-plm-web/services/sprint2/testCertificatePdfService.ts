@@ -132,7 +132,8 @@ table{border-collapse:collapse;width:100%}
 .left{text-align:left}
 .top{margin-top:12px}
 .no-print{margin-top:22px;padding:11px 17px;border:0;border-radius:10px;background:#2563eb;color:white;font-weight:800;cursor:pointer}
-@media print{body{background:white}.page{width:auto;margin:0;border:0;padding:10px}.no-print{display:none}}
+@page{size:auto;margin:0}
+@media print{body{background:white}.page{width:auto;margin:0;border:0;padding:24px}.no-print{display:none}}
 </style>
 </head>
 <body>

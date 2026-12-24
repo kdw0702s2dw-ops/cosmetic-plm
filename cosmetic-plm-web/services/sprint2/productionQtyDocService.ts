@@ -87,7 +87,8 @@ table.grid th,table.grid td{border:1px solid #999;padding:6px 8px;font-size:11px
 .notes{margin-top:14px}
 .confidential{margin-top:12px;font-size:9px;color:#94a3b8}
 .no-print{margin-top:24px;padding:12px 18px;border:0;border-radius:10px;background:#2563eb;color:white;font-weight:800;cursor:pointer}
-@media print{body{background:white}.page{width:auto;margin:0;border:0;padding:14px}.no-print{display:none}}
+@page{size:auto;margin:0}
+@media print{body{background:white}.page{width:auto;margin:0;border:0;padding:28px}.no-print{display:none}}
 </style>
 </head>
 <body>
