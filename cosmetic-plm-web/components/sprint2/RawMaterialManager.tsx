@@ -22,7 +22,7 @@ import "@/styles/enterprise-v50.css";
 // 다운로드/업로드 양식 공통 컬럼 순서 (그대로 다운받아 채워서 재업로드 가능하도록 이름/순서를 맞춤)
 const RAW_CSV_HEADERS = [
   "raw_code", "name", "trade_name", "inci_kr", "inci_en", "cas_no", "ec_no",
-  "manufacturer", "supplier", "unit_price", "moq", "lead_time", "origin",
+  "manufacturer", "supplier", "unit_price", "moq", "lead_time", "origin", "reach_no", "nmpa_code",
 ] as const;
 
 function csvEscape(v: unknown) {
@@ -36,6 +36,7 @@ function buildRawMaterialsCsv(rows: RawMaterial[]) {
     lines.push([
       r.raw_code, r.raw_name, r.trade_name, r.inci_kr, r.inci_en, r.cas_no, r.ec_no,
       r.manufacturer, r.supplier, r.unit_price ?? "", r.moq, r.lead_time, r.origin_country,
+      r.reach_no, r.nmpa_code,
     ].map(csvEscape).join(","));
   }
   return lines.join("\r\n");
@@ -54,7 +55,7 @@ function downloadTextFile(filename: string, content: string) {
 const emptyRm: RawMaterial = {
   raw_code: "", raw_name: "", trade_name: "", manufacturer: "", supplier: "",
   email: "", phone: "",
-  unit_price: null, moq: "", lead_time: "", origin_country: "",
+  unit_price: null, moq: "", lead_time: "", origin_country: "", reach_no: "", nmpa_code: "",
   inci_kr: "", inci_en: "", cas_no: "", ec_no: "", function_kr: "", function_en: "", is_active: true,
   is_caution: false, caution_note: "", volatility_type: "NONE",
 };
@@ -584,6 +585,8 @@ export default function RawMaterialManager() {
           <Field label="MOQ"><input className="v50-input" value={rm.moq || ""} onChange={(e) => setRm({ ...rm, moq: e.target.value })} /></Field>
           <Field label="Lead time"><input className="v50-input" value={rm.lead_time || ""} onChange={(e) => setRm({ ...rm, lead_time: e.target.value })} /></Field>
           <Field label="Origin"><input className="v50-input" value={rm.origin_country || ""} onChange={(e) => setRm({ ...rm, origin_country: e.target.value })} /></Field>
+          <Field label="Reach no."><input className="v50-input" value={rm.reach_no || ""} onChange={(e) => setRm({ ...rm, reach_no: e.target.value })} /></Field>
+          <Field label="NMPA Code"><input className="v50-input" value={rm.nmpa_code || ""} onChange={(e) => setRm({ ...rm, nmpa_code: e.target.value })} /></Field>
           <div style={{ gridColumn: "1 / -1", display: "flex", gap: 12, alignItems: "flex-end" }}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, whiteSpace: "nowrap" }}>
               <input type="checkbox" checked={!!rm.is_caution} onChange={(e) => setRm({ ...rm, is_caution: e.target.checked })} />

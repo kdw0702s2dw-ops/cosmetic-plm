@@ -22,6 +22,8 @@ export type RawMaterial = {
   moq?: string;
   lead_time?: string;
   origin_country?: string;
+  reach_no?: string;
+  nmpa_code?: string;
   inci_kr?: string;
   inci_en?: string;
   inci_cn?: string;
@@ -256,7 +258,7 @@ export async function updateRawMaterialUnitPrices(entries: { raw_code: string; u
 export async function fetchRawMaterialsForExport(): Promise<RawMaterial[]> {
   const { data, error } = await supabaseProductionFinal
     .from("plm_raw_materials")
-    .select("raw_code, raw_name, trade_name, inci_kr, inci_en, cas_no, ec_no, manufacturer, manufacturer_company_id, supplier, supplier_company_id, unit_price, moq, lead_time, origin_country")
+    .select("raw_code, raw_name, trade_name, inci_kr, inci_en, cas_no, ec_no, manufacturer, manufacturer_company_id, supplier, supplier_company_id, unit_price, moq, lead_time, origin_country, reach_no, nmpa_code")
     .eq("is_active", true)
     .order("raw_code", { ascending: true });
   if (error) throw error;
